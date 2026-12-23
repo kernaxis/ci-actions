@@ -1,0 +1,7 @@
+# Scan everything; disposition is applied separately to the unfiltered report.
+ignore: []
+only-fixed: false
+db:
+  auto-update: true
+  validate-age: true
+  validate-by-hash-on-start: true
