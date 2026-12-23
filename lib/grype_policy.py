@@ -1,4 +1,4 @@
-"""Shared release gate for an unfiltered Grype JSON report."""
+"""Shared release gate for Grype JSON without caller-controlled filtering."""
 
 import json
 import re
@@ -11,6 +11,47 @@ KEYS = ("id", "namespace", "package", "type", "version")
 FIELDS = set(KEYS) | {"created", "expires", "reason"}
 SEVERITIES = {"critical", "high", "medium", "low", "negligible", "unknown"}
 FIX_STATES = {"fixed", "not-fixed", "wont-fix", "unknown"}
+
+
+# Grype v0.122.1, cmd/grype/cli/commands/root.go: the only configured
+# suppressions permitted by this gate are upstream kernel CVEs matched to
+# header/build packages (not the running kernel). Keep in sync on upgrades.
+KERNEL_HEADER_RULES = (
+    ("kernel-headers", "kernel", "rpm"),
+    ("linux(-.*)?-headers-.*", "linux.*", "deb"),
+    ("linux-libc-dev", "linux", "deb"),
+    ("linux-kbuild-.*", "linux.*", "deb"),
+)
+
+
+def native_kernel_header_match(match):
+    if not isinstance(match, dict):
+        return False
+    artifact = match.get("artifact", {})
+    rules = match.get("appliedIgnoreRules")
+    details = match.get("matchDetails")
+    if not isinstance(rules, list) or not rules:
+        return False
+    if not isinstance(details, list) or not details or any(
+        detail["type"] != "exact-indirect-match" for detail in details
+    ):
+        return False
+    # Compare complete serialized rule objects, not just package names.
+    # An additional rule, VEX disposition or new rule shape must fail closed.
+    permitted = [
+        {
+            "namespace": "",
+            "match-type": "exact-indirect-match",
+            "package": {
+                "name": name, "language": "", "type": kind, "upstream-name": upstream,
+            },
+        }
+        for name, upstream, kind in KERNEL_HEADER_RULES
+        if artifact["type"] == kind
+        and re.fullmatch(name, artifact["name"])
+        and any(re.fullmatch(upstream, pkg["name"]) for pkg in artifact["upstreams"])
+    ]
+    return all(rule in permitted for rule in rules)
 
 
 def unique_object(pairs):
@@ -60,9 +101,14 @@ def evaluate(report, entries, today):
     counts = Counter()
     if not isinstance(report, dict) or not isinstance(report.get("matches"), list):
         raise ValueError("Missing or invalid Grype matches array")
-    # No caller ignore rules should have been applied. Fail closed if there are any.
-    if report.get("ignoredMatches"):
-        raise ValueError("Unexpected filtered Grype findings; scan must be unfiltered")
+    ignored = report.get("ignoredMatches", [])
+    if not isinstance(ignored, list):
+        raise ValueError("Invalid Grype ignoredMatches array")
+    for match in ignored:
+        if not native_kernel_header_match(match):
+            raise ValueError("Unexpected filtered Grype finding")
+        # These are scanner-native non-applicable kernel matches, not waivers.
+        counts["native_kernel_header_suppressions"] += 1
 
     for match in report["matches"]:
         vuln, artifact = match["vulnerability"], match["artifact"]

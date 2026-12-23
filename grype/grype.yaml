@@ -1,6 +1,8 @@
-# Scan everything; disposition is applied separately to the unfiltered report.
+# Keep scanner-native matching defaults; prohibit caller-controlled filtering.
 ignore: []
 only-fixed: false
+match-upstream-kernel-headers: false
+include-matcher-suppressions: false
 db:
   auto-update: true
   validate-age: true

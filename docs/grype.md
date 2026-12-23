@@ -12,6 +12,15 @@ Anchore action; Dependabot maintains that pin here.
 The raw JSON is retained as a CI artifact for seven days, including findings
 without a fix. Scanner/database failures and invalid reports fail the gate.
 
+Grype natively suppresses upstream kernel matches for certain Debian/RPM
+header and build packages. The gate recognizes only the four exact native
+rules of the pinned scanner, verifies the package/upstream and exclusively
+indirect match details, and counts these separately in the raw report/log.
+Any unknown or additional applied ignore rule fails closed. This is native
+matching behavior, not a caller-owned CVE exception; direct matches,
+including Critical findings, still follow the gate below. Recheck the rule
+schema and regression tests when upgrading Grype.
+
 | Severity | Result |
 | --- | --- |
 | Critical | Blocks, with or without a fix; no exception |

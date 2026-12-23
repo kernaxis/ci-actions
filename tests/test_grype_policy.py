@@ -22,6 +22,20 @@ def match(severity="High", state="fixed", package="busybox", version="1.38.0-r9"
     }
 
 
+def native_ignored(name="linux-libc-dev", upstream="linux", kind="deb",
+                   name_rule="linux-libc-dev", upstream_rule="linux"):
+    finding = match(severity="Low", package=name, version="6.1.1")
+    finding["artifact"].update(type=kind, upstreams=[{"name": upstream}])
+    finding["matchDetails"] = [{"type": "exact-indirect-match"}]
+    finding["appliedIgnoreRules"] = [{
+        "namespace": "",
+        "match-type": "exact-indirect-match",
+        "package": {"name": name_rule, "language": "", "type": kind,
+                    "upstream-name": upstream_rule},
+    }]
+    return finding
+
+
 def exception(**overrides):
     entry = {
         "id": "CVE-2026-38753", "namespace": "alpine:distro:alpine:3.25",
@@ -89,6 +103,55 @@ class GateTests(unittest.TestCase):
         for report in ({}, {"matches": None}, {"matches": [], "ignoredMatches": [{}]}):
             with self.subTest(report=report), self.assertRaises(ValueError):
                 policy.evaluate(report, [], TODAY)
+
+    def test_native_kernel_header_suppressions_report_only(self):
+        for finding in (
+            native_ignored(),
+            native_ignored("kernel-headers", "kernel", "rpm", "kernel-headers", "kernel"),
+            native_ignored("linux-cloud-headers-6.1", "linux-cloud", "deb",
+                           "linux(-.*)?-headers-.*", "linux.*"),
+            native_ignored("linux-kbuild-6.1", "linux", "deb",
+                           "linux-kbuild-.*", "linux.*"),
+        ):
+            with self.subTest(finding=finding):
+                counts, errors = policy.evaluate(
+                    {"matches": [], "ignoredMatches": [finding]}, [], TODAY
+                )
+                self.assertEqual(counts["native_kernel_header_suppressions"], 1)
+                self.assertFalse(errors)
+
+    def test_unknown_or_additional_ignore_rule_blocks(self):
+        for rules in ([], [{"vulnerability": "CVE-2026-38753"}],
+                      native_ignored()["appliedIgnoreRules"] + [{"reason": "unreviewed"}]):
+            finding = native_ignored()
+            finding["appliedIgnoreRules"] = rules
+            with self.subTest(rules=rules), self.assertRaises(ValueError):
+                policy.evaluate({"matches": [], "ignoredMatches": [finding]}, [], TODAY)
+
+    def test_native_rule_must_match_artifact_and_only_indirect_details(self):
+        for finding in (
+            native_ignored(name="busybox"),
+            native_ignored(upstream="openssl"),
+            native_ignored(kind="apk"),
+        ):
+            with self.subTest(finding=finding), self.assertRaises(ValueError):
+                policy.evaluate({"matches": [], "ignoredMatches": [finding]}, [], TODAY)
+        finding = native_ignored()
+        finding["matchDetails"].append({"type": "exact-direct-match"})
+        with self.assertRaises(ValueError):
+            policy.evaluate({"matches": [], "ignoredMatches": [finding]}, [], TODAY)
+
+    def test_native_suppression_does_not_weaken_active_gate(self):
+        report = {"matches": [match("Critical", "not-fixed")],
+                  "ignoredMatches": [native_ignored()]}
+        self.assertTrue(policy.evaluate(report, [], TODAY)[1])
+        report["matches"] = []
+        self.assertTrue(policy.evaluate(report, [exception()], TODAY)[1])
+
+    def test_malformed_ignored_matches_blocks(self):
+        for ignored in (None, {}, "", 0):
+            with self.subTest(ignored=ignored), self.assertRaises(ValueError):
+                policy.evaluate({"matches": [], "ignoredMatches": ignored}, [], TODAY)
 
     def test_unknown_fix_state_rejected(self):
         with self.assertRaises(ValueError):
