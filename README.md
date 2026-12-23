@@ -18,7 +18,13 @@ not in consumer repositories.
 | `govulncheck` | Reachable Go vulnerability scan, optional normalized report | Go on PATH (`actions/setup-go`) |
 | `workflow-lint` | actionlint and zizmor, optional normalized zizmor report | Go on PATH for actionlint, `python3` |
 | `security-issues-sync` | Open, update and close bot-owned issues from the reports of the run | `issues: write`, `gh` |
+| `grype` | Local Docker image vulnerability scan with expiring exceptions | Docker, `python3` |
 | `publish_docker` | Push local images with skopeo when the remote digest differs | Docker, skopeo, jq |
+
+## Docker vulnerability gate
+
+See [the Grype policy and migration note](docs/grype.md) for the shared severity policy,
+caller-owned exceptions, and how to invoke the gate before publication.
 
 ## Security findings as issues
 
