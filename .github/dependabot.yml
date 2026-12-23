@@ -8,6 +8,7 @@ updates:
       - /workflow-lint
       - /security-issues-sync
       - /publish_docker
+      - /grype
     schedule:
       interval: weekly
     cooldown:
