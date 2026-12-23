@@ -1,0 +1,9 @@
+# Keep scanner-native matching defaults; prohibit caller-controlled filtering.
+ignore: []
+only-fixed: false
+match-upstream-kernel-headers: false
+include-matcher-suppressions: false
+db:
+  auto-update: true
+  validate-age: true
+  validate-by-hash-on-start: true

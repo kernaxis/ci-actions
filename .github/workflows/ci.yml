@@ -35,6 +35,15 @@ jobs:
         uses: ./govulncheck # zizmor: ignore[self-repository] -- Tests the action at the commit under review; actionlint does not support the $/ syntax.
         with:
           working-directory: tests/fixtures/gomodule
+      - name: Create local smoke-test image
+        run: |
+          set -euo pipefail
+          tar --files-from /dev/null -cf - | docker import - ci-actions-grype:smoke
+      - name: Smoke-test Grype gate
+        uses: ./grype # zizmor: ignore[self-repository] -- Tests the action at the commit under review.
+        with:
+          image: ci-actions-grype:smoke
+          artifact-name: grype-smoke
   ci-success:
     if: always()
     needs: [scripts, actions]

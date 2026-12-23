@@ -1,0 +1,62 @@
+name: grype
+description: >-
+  Scan an already-built local Docker image with the centrally pinned Grype scanner
+  and enforce the shared severity policy with short-lived caller-owned exceptions.
+inputs:
+  image:
+    description: Image reference present in the local Docker daemon.
+    required: true
+  exceptions-file:
+    description: Optional repository-relative JSON exceptions file; absent means no exceptions.
+    default: .github/grype-exceptions.json
+  artifact-name:
+    description: Raw Grype JSON artifact name; use unique names for matrix jobs.
+    default: grype-report
+outputs:
+  report-path:
+    description: Path to the raw Grype JSON report.
+    value: ${{ steps.prepare.outputs.report-path }}
+runs:
+  using: composite
+  steps:
+    - name: Locate candidate image
+      id: prepare
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: |
+        set -euo pipefail
+        id=$(docker image inspect --format '{{.Id}}' -- "$IMAGE")
+        [[ "$id" =~ ^sha256:[0-9a-f]{64}$ ]]
+        report=$(mktemp "$RUNNER_TEMP/grype-XXXXXX.json")
+        printf 'image-id=%s\nreport-path=%s\n' "$id" "$report" >> "$GITHUB_OUTPUT"
+
+    - name: Download pinned Grype
+      id: grype
+      uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+
+    - name: Scan and enforce policy
+      shell: bash
+      env:
+        GRYPE_BIN: ${{ steps.grype.outputs.cmd }}
+        IMAGE_ID: ${{ steps.prepare.outputs.image-id }}
+        REPORT: ${{ steps.prepare.outputs.report-path }}
+        EXCEPTIONS: ${{ inputs.exceptions-file }}
+      run: |
+        set -euo pipefail
+        scanner="$GRYPE_BIN"
+        # Do not let caller Grype/Syft environment configuration silently filter findings.
+        while IFS= read -r name; do
+          case "$name" in GRYPE_*|SYFT_*) unset "$name";; esac
+        done < <(compgen -e)
+        "$scanner" --config "$GITHUB_ACTION_PATH/grype.yaml" "docker:$IMAGE_ID" --output json --file "$REPORT"
+        python3 -I "$GITHUB_ACTION_PATH/../lib/grype_policy.py" "$REPORT" "$GITHUB_WORKSPACE" "$EXCEPTIONS"
+
+    - name: Store raw Grype report
+      if: always() && steps.prepare.outputs.report-path != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.prepare.outputs.report-path }}
+        if-no-files-found: error
+        retention-days: 7
